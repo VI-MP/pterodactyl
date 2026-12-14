@@ -1,0 +1,53 @@
+# Keeps the egg, the image and vimp-autoupdate in step with the main repo's examples/pterodactyl (VI-MP/VI-MP,
+# develop): every hour, and on demand (Actions > Sync > Run workflow). Its README becomes GUIDE.md here. The new
+# files must pass tools/check.sh; nothing is committed when they fail or when nothing changed.
+name: Sync
+on:
+  schedule:
+    - cron: "35 * * * *"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [pterodactyl-changed]
+concurrency: sync
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE_REPO: VI-MP/VI-MP
+      SOURCE_REF: develop
+      SOURCE_DIR: examples/pterodactyl
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the main repo's folder
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ env.SOURCE_REF }}
+          path: .source
+          sparse-checkout: ${{ env.SOURCE_DIR }}
+          sparse-checkout-cone-mode: true
+      - name: Check it
+        run: bash tools/check.sh ".source/$SOURCE_DIR"
+      - name: Commit what changed
+        run: |
+          set -euo pipefail
+          src=".source/$SOURCE_DIR"
+          # The files the main repo has, minus its README (GUIDE.md here); files it dropped are dropped here too.
+          mkdir -p .mirror
+          rsync -a --delete --exclude README.md "$src/" .mirror/
+          cp "$src/README.md" .mirror/GUIDE.md
+          # .mirror-list names the files the last sync copied, so the ones the main repo dropped since go too.
+          old=$(cat .mirror-list 2>/dev/null || true)
+          (cd .mirror && find . -type f | sed 's#^\./##' | sort) > .mirror-list
+          for f in $old; do grep -qxF "$f" .mirror-list || git rm -q --ignore-unmatch -- "$f"; done
+          cp -a .mirror/. .
+          rev=$(git -C .source rev-parse --short HEAD)
+          rm -rf .source .mirror
+          git add -A -- $(cat .mirror-list) .mirror-list
+          if git diff --cached --quiet; then echo "already up to date"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: sync from $SOURCE_REPO@$SOURCE_REF ($rev) $SOURCE_DIR"
+          git push
