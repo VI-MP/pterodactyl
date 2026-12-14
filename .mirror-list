@@ -1,0 +1,9 @@
+Dockerfile
+GUIDE.md
+build-egg.py
+egg-vi-mp.json
+install-autoupdate.sh
+start.sh
+vimp-autoupdate.service
+vimp-autoupdate.sh
+vimp-autoupdate.timer
